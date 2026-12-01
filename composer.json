@@ -1,14 +1,13 @@
 {
     "name": "jovian/venusian-pluto",
-    "description": "PlutoVG rasterization driver for Venusian Topside: path coverage through ext-plutovg.",
+    "description": "PlutoVG for Venusian Topside: the plutovg drawing engine, through ext-plutovg.",
     "version": "0.11.0",
     "type": "library",
     "keywords": [
         "framework",
         "venusian",
         "topside",
-        "rasterization",
-        "rasterizer",
+        "engines",
         "plutovg"
     ],
     "license": "MIT",
@@ -29,16 +28,17 @@
         "venusian/topside": "^0.11.5"
     },
     "require-dev": {
-        "pestphp/pest": "^4"
+        "pestphp/pest": "^4",
+        "venusian/framework": "^0.11.0"
     },
     "autoload": {
         "psr-4": {
-            "Jovian\\Rendering\\Pluto\\": "src/"
+            "Jovian\\Rendering\\PlutoVG\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Jovian\\Rendering\\Pluto\\Tests\\": "tests/"
+            "Jovian\\Rendering\\PlutoVG\\Tests\\": "tests/"
         }
     },
     "config": {
@@ -53,7 +53,7 @@
         },
         "venusian": {
             "providers": [
-                "Jovian\\Rendering\\Pluto\\Providers\\VenusianPlutoServiceProvider"
+                "Jovian\\Rendering\\PlutoVG\\Providers\\VenusianPlutoServiceProvider"
             ]
         }
     },

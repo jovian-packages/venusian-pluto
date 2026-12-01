@@ -1,42 +1,71 @@
 # jovian/venusian-pluto
 
-The `plutovg` rasterization and painting drivers for [Venusian Topside](https://github.com/VenusianPHP/topside): paths filled by [PlutoVG](https://github.com/sammycage/plutovg) through [ext-plutovg](https://github.com/php-io-extensions/plutovg).
+[PlutoVG](https://github.com/sammycage/plutovg) for Venusian Topside, through [ext-plutovg](https://github.com/php-io-extensions/plutovg): the `plutovg` drawing engine. It reads a draw list and draws it on the CPU, with PlutoVG's own calls, into memory PlutoVG allocates or memory a surface lends it.
+
+## Requirements
+
+- Linux or macOS, PHP 8.4+.
+- [ext-plutovg](https://github.com/php-io-extensions/plutovg) 0.11, which builds the PlutoVG it ships with, with its `plutovg_path_append_segments()`.
+- venusian/topside 0.11.
+
+## Install
 
 ```bash
 composer require jovian/venusian-pluto
 ```
 
-The service provider registers `plutovg` on Velvet's framebuffer, rasterization and painting managers. Pick it like any other driver, or let `auto` try it; without ext-plutovg loaded the driver refuses to construct and `auto` moves on.
+The provider registers `plutovg` on topside's engine manager. Name it in config to make it the default:
 
-## What PlutoVG does here
+```php
+// config/engines.php
+return ['default' => 'plutovg'];
+```
 
-- **Paths, ellipses, rings, round rects and round rings**, as PlutoVG geometry (`plutovg_path_add_ellipse`, `plutovg_path_add_round_rect`, `plutovg_path_arc_to` corners). Strokes and wide polylines reach it as their outlines.
-- **Hard edges** PlutoVG does not have. The edge mode is a preference: asked for hard edges, the scanner answers `Edges::ANTIALIASED` from `edges()` and draws anti-aliased. A frame that cannot hold partial coverage takes it from 128 up when it lands.
-- **Shadows** PlutoVG has no answer for; Velvet hands them back undrawn. One-pixel lines belong to hard edges, so a thin stroke is always an outline here. Nothing here uses Lustrous or any other module.
+PlutoVG has no setting of its own to give, so the package has no config file.
 
-## Where it draws
+## Usage
 
-- **In place**, straight into the framebuffer's memory, when that memory is B G R A rows (PlutoVG's own pixel layout on a little-endian host, and what windows use). This holds for a frame with any transparency: PlutoVG's premultiplied source-over on the stored bytes is the same arithmetic as VelvetGE's blend. Measured over 20,000 translucent polygons on pixels of every alpha: at most 3 off per byte from VelvetGE blending PlutoVG's own coverage (99.94% of differing bytes are 1 off, 0.06% are 2 off, and 2 bytes in 9 million are 3 off). 1.3× faster than the coverage route on small shapes, 2.5× on large ones.
-- **As coverage**, for every other layout: PlutoVG fills the path in white on a scratch surface, `plutovg_surface_get_alpha()` reads it out in one call, and the framebuffer's own store blends it.
+```php
+use Surface\NutsAndBolts\Color;
+use Surface\Engines\PixelMemory;
+use Surface\Engines\FrameRequest;
+use Surface\Engines\OffscreenSurface;
+use Surface\Contracts\Graphics\Painter;
 
-## How it differs from VelvetGE
+$recorder = app('graphics.recorders')->driver();
+$root = $recorder->group()->add($recorder->record(
+    fn (Painter $painter) => $painter->fill(
+        $painter->path()->moveTo(10, 10)->lineTo(90, 10)->lineTo(50, 90)->close(),
+        new Color(1.0, 0.0, 0.0),
+    ),
+));
 
-Coverage at a shape's edge is PlutoVG's own arithmetic. On simple shapes every pixel is within 11 of VelvetGE's (out of 255). Where a path's contours overlap inside one pixel (a self-crossing polygon, the joins of a stroked polyline), PlutoVG adds the overlapping coverage, so that pixel can be up to 220 brighter. Under 1% of a shape's pixels are affected, and its total area stays within 0.5%.
+$engine = app('engines')->driver('plutovg');
+$frame = $engine->frame(new OffscreenSurface(100, 100));
+$response = $engine->execute(new FrameRequest($frame, [$recorder->list($root)]));
+$response->missed;                               // [] when all of it was drawn
+$memory = $frame->give(PixelMemory::class);      // address, width, height, stride, BGRA_PREMULTIPLIED
+```
 
-## Images
+## Behavior
 
-`plutovg` on Images reads PNG and JPEG. stb has no call that reports a header without the pixels, so `info()` reads the file header in PHP. The decoded surface is premultiplied ARGB, and PlutoVG's own `plutovg_convert_argb_to_rgba()` writes it into the frame as straight R, G, B, A, address to address, a row at a time when the frame's rows are padded. An opaque pixel matches the file; a partial pixel is divided back as PlutoVG divides, `(channel × 255) ÷ alpha`. PlutoVG has no straight B, G, R, A output, so the decoder takes RGBA frames only, and Images refuses it for a BGRA frame by name. BMP, GIF, TGA, PSD, HDR, PIC and PNM are in this stb and are not formats Images names. TIFF is not read.
+- **Frames.** One PlutoVG surface a frame: rows of `BGRA_PREMULTIPLIED` pixels at one address for the frame's life. On a surface that lends nothing, PlutoVG allocates the memory at the surface's size, each side 1 to 32767. On one that lends `PixelMemory` in `PixelLayout::BGRA_PREMULTIPLIED` at the surface's size, PlutoVG draws into that memory at its stride (`plutovg_surface_create_for_address()`), and the frame gives that same `PixelMemory` back. Memory of another size, in another layout (the refusal names both), or with rows PlutoVG cannot address (a stride shorter than a row, not whole pixels, or an address not 4-byte aligned) is refused when the frame is made, and so is a surface that lends no `PixelMemory`. A frame's width and height are pixels; the surface's scale is how many pixels one drawing unit covers and applies to the whole request. A frame gives `PixelMemory`; no pixel is ever a PHP value.
+- **Requests.** `execute()` draws a request's lists in order with a new PlutoVG canvas on the frame, over what the frame holds when the request says it holds a backdrop (`FrameHolds::BACKDROP`) and on a cleared frame otherwise; it keeps nothing between requests, so a request whose frame holds its last draw (`LAST_DRAW`) is drawn as one whose frame holds nothing. It answers with the frame, the whole of it changed, and what was missed. It never reads the request's `$layouts`: the memory is laid out as PlutoVG draws, and converting it is a middleware's work. It draws only into a frame of its own class, and refuses any other before PlutoVG is touched.
+- **Drawing.** Paths, quadratic and cubic segments, fill rules, solid colors, linear and radial gradients with every spread, caps, joins, miter limits, dashes, clips, save, restore and transforms are PlutoVG's own. A clip, in a picture or a group's, is the inside of its path by the non-zero rule. PlutoVG keeps its path numbers as 32-bit floats; a recorded path's 64-bit numbers are narrowed as PlutoVG's own path calls narrow them. Gradient stops are interpolated by PlutoVG.
+- **Redraws.** A picture never changes, so the engine reads it once and keeps the `plutovg_path`s, paints and matrices it made, for as long as the picture lives. A new picture's paths go from their own memory into `plutovg_path`s in one call each, whatever their length.
+- **What PlutoVG lacks** is left out with all that is inside it, and the rest is drawn:
 
-## Painting
+| Capability | Left out |
+|---|---|
+| `GROUP_OPACITY` | a group with an opacity below 1 |
+| `GRADIENT_HARD_STOPS` | a fill or stroke whose gradient has two stops at one offset: PlutoVG 1.3.3 draws a ramp there, not a hard edge |
 
-`PlutoPaintingDriver` is VelvetGE's painter with `PlutoBrush`. The brush takes anti-aliased `path`, `gradpath`, `polyline`, `ellipse`, `ring`, `roundrect` and `roundring` commands drawn into 32-bit memory (any of the four channel orders, top row first). Each shape is lowered by PlutoVG's rasterizer, so curves are PlutoVG geometry. On B G R A memory a solid shape is drawn in place by PlutoVG; otherwise, and for every gradient, PlutoVG draws its coverage and ext-plutovg blends that with VelvetGE's arithmetic (`plutovg_surface_blend_colour()`, gradients through `plutovg_surface_blend_ramp()` sampling VelvetGE's ramp). Hard edges, clears, shadows, glass, layers, images, glyphs and spans go to VelvetGE's painter, which rasterizes with PlutoVG unless another rasterizer is given.
+The response's `missed` names the capabilities it missed, `supports()` answers beforehand, and one `CapabilityMissing` mail (`engine.capability.missing.plutovg`) goes out the first time each is missed, through topside's `RenderingEngineAdapter`.
 
-Measured against the native painter, one shape at a time: worst per-byte distance 8 on rects, 3 on lines, 27 on ellipses, 40 on rings, 32 on round rects (`PlutoBrush::TOLERANCE` = 40); areas within 0.6%. Paths, strokes and polylines pass 40 only where their contours cross inside a pixel, under 1% of differing pixels. Speed, 200 draws on a 1024×768 BGRA frame (topside eeed8ad): 1.05–1.7× the `ext` painter, 10–40× faster than `native`.
+## Testing
 
-## Requirements
-
-PHP 8.4+, ext-plutovg 0.11 with `plutovg_surface_blend_colour()` (php-io-extensions/plutovg 7121b96 or later), venusian/topside 0.11.5+ (painting: 38dffd0 or later).
+See [.okf/runbooks/testing.md](.okf/runbooks/testing.md). The tests need ext-plutovg.
 
 ## License
 
-MIT.
+MIT. See [LICENSE](LICENSE).

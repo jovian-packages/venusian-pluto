@@ -1,0 +1,242 @@
+<?php
+
+declare(strict_types=1);
+
+use Surface\Engines\Gfx;
+use Surface\NutsAndBolts\Affine;
+use Surface\NutsAndBolts\Stroke;
+use Surface\Engines\PixelMemory;
+use Surface\Engines\FrameRequest;
+use Surface\Contracts\Engines\Frame;
+use Surface\Engines\OffscreenSurface;
+use Surface\Contracts\Graphics\Painter;
+use Surface\Contracts\Engines\FrameHolds;
+use Surface\Contracts\Engines\PixelLayout;
+use Surface\Contracts\Engines\FrameOutcome;
+use Surface\Contracts\Engines\EngineException;
+use Jovian\Rendering\PlutoVG\Engine\PlutoVGFrame;
+use Jovian\Rendering\PlutoVG\Engine\PlutoVGEngine;
+
+it('is the engine registered as plutovg', function (): void {
+    expect(engine()->name())->toBe('plutovg')
+        ->and(engine()->gives())->toBe([PixelMemory::class])
+        ->and(engine()->takes())->toBe([PixelMemory::class]);
+});
+
+it('makes a frame of its own at the surface size and scale, cleared, in premultiplied BGRA memory', function (): void {
+    $frame = frame(2.0);
+    $memory = $frame->give(PixelMemory::class);
+
+    expect($frame->size())->toBe([100, 100])
+        ->and($frame->scale())->toBe(2.0)
+        ->and($frame->gives())->toBe([PixelMemory::class])
+        ->and([$memory->width, $memory->height, $memory->stride, $memory->layout])->toBe([100, 100, 400, PixelLayout::BGRA_PREMULTIPLIED])
+        ->and(rgba($frame, 50, 50))->toBe([0, 0, 0, 0]);
+});
+
+it('draws into the same memory each time and answers with the whole frame changed', function (): void {
+    $frame = frame();
+    $address = $frame->give(PixelMemory::class)->address;
+    $response = execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+
+    expect($response->frame)->toBe($frame)
+        ->and($response->outcome)->toBe(FrameOutcome::DRAWN)
+        ->and($response->changed)->toBe([[0, 0, 100, 100]])
+        ->and($response->missed)->toBe([])
+        ->and($frame->give(PixelMemory::class)->address)->toBe($address)
+        ->and(rgba($frame, 5, 5))->toBe([255, 0, 0, 255]);
+});
+
+it('clears the frame before drawing a request whose frame holds nothing', function (): void {
+    $frame = frame();
+    execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+    $response = engine()->execute(new FrameRequest($frame, [list_of(scene(fn (Painter $p) => $p->fill(box($p, 40, 0, 50, 10), blue())))], holds: FrameHolds::NOTHING));
+
+    expect($response->changed)->toBe([[0, 0, 100, 100]])
+        ->and(rgba($frame, 5, 5))->toBe([0, 0, 0, 0])
+        ->and(rgba($frame, 45, 5))->toBe([0, 0, 255, 255]);
+});
+
+it('draws over what the frame holds when the request says it holds a backdrop', function (): void {
+    $frame = frame();
+    execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+    $response = engine()->execute(new FrameRequest($frame, [list_of(scene(fn (Painter $p) => $p->fill(box($p, 20, 0, 30, 10), blue())))], holds: FrameHolds::BACKDROP));
+
+    expect($response->changed)->toBe([[0, 0, 100, 100]])
+        ->and(rgba($frame, 5, 5))->toBe([255, 0, 0, 255])
+        ->and(rgba($frame, 25, 5))->toBe([0, 0, 255, 255]);
+});
+
+it('draws a request whose frame holds its last draw as one whose frame holds nothing, the whole frame changed', function (): void {
+    $frame = frame();
+    execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+    $response = engine()->execute(new FrameRequest($frame, [list_of(scene(fn (Painter $p) => $p->fill(box($p, 40, 0, 50, 10), blue())))], holds: FrameHolds::LAST_DRAW));
+
+    expect($response->outcome)->toBe(FrameOutcome::DRAWN)
+        ->and($response->changed)->toBe([[0, 0, 100, 100]])
+        ->and(rgba($frame, 5, 5))->toBe([0, 0, 0, 0])
+        ->and(rgba($frame, 45, 5))->toBe([0, 0, 255, 255]);
+});
+
+it('draws the lists in order, the first under the rest', function (): void {
+    $frame = frame();
+    engine()->execute(new FrameRequest($frame, [
+        list_of(scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 20, 20), red()))),
+        list_of(scene(fn (Painter $p) => $p->fill(box($p, 10, 10, 30, 30), blue()))),
+    ]));
+
+    expect(rgba($frame, 5, 5))->toBe([255, 0, 0, 255])
+        ->and(rgba($frame, 15, 15))->toBe([0, 0, 255, 255]);
+});
+
+it('refuses a form it does not give', function (): void {
+    expect(fn () => frame()->give(stdClass::class))->toThrow(EngineException::class);
+});
+
+it('refuses every use once released', function (): void {
+    $frame = frame();
+    $frame->release();
+
+    expect(fn () => $frame->give(PixelMemory::class))->toThrow(EngineException::class, 'released')
+        ->and(fn () => execute($frame, scene()))->toThrow(EngineException::class, 'released')
+        ->and($frame->size())->toBe([100, 100]);
+});
+
+it('keeps the memory alive while a PixelMemory it gave is held, after release', function (): void {
+    $frame = drawn(scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+    $memory = $frame->give(PixelMemory::class);
+    $frame->release();
+    unset($frame);
+
+    expect(pixelAt($memory, 5, 5))->toBe([255, 0, 0, 255]);
+});
+
+it('refuses a frame that is not its own class, before drawing anything', function (): void {
+    $foreign = new class implements Frame
+    {
+        public function size(): array
+        {
+            return [100, 100];
+        }
+
+        public function scale(): float
+        {
+            return 1.0;
+        }
+
+        public function gives(): array
+        {
+            return [];
+        }
+
+        public function give(string $form): object
+        {
+            throw EngineException::formNotGiven($form, []);
+        }
+
+        public function release(): void {}
+    };
+
+    expect(fn () => engine()->execute(new FrameRequest($foreign, [])))->toThrow(EngineException::class, $foreign::class);
+});
+
+it('draws a frame of its own class made by another instance of the engine', function (): void {
+    $frame = (new PlutoVGEngine())->frame(new OffscreenSurface(100, 100));
+    execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+
+    expect($frame)->toBeInstanceOf(PlutoVGFrame::class)
+        ->and(rgba($frame, 5, 5))->toBe([255, 0, 0, 255]);
+});
+
+it('draws straight into the memory a surface lends, at its size and the surface scale', function (): void {
+    $lent = lentMemory(100, 100);
+    $frame = engine()->frame(lending(100, 100, 2.0, $lent));
+    execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+
+    expect($frame->size())->toBe([100, 100])
+        ->and($frame->scale())->toBe(2.0)
+        ->and($frame->give(PixelMemory::class))->toBe($lent)
+        ->and(pixelAt($lent, 15, 15))->toBe([255, 0, 0, 255])
+        ->and(pixelAt($lent, 25, 25))->toBe([0, 0, 0, 0]);
+});
+
+it('takes lent memory whose rows are longer than the width', function (): void {
+    $wide = lentMemory(160, 100);
+    $lent = new PixelMemory($wide->address, 100, 100, $wide->stride, PixelLayout::BGRA_PREMULTIPLIED, $wide);
+    $frame = engine()->frame(lending(100, 100, 1.0, $lent));
+    execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 90, 100, 100), red())));
+
+    expect($frame->give(PixelMemory::class)->stride)->toBe(640)
+        ->and(pixelAt($wide, 95, 95))->toBe([255, 0, 0, 255])
+        ->and(pixelAt($wide, 120, 95))->toBe([0, 0, 0, 0]);
+});
+
+it('refuses lent memory of another size, naming both', function (): void {
+    expect(fn () => engine()->frame(lending(100, 100, 1.0, lentMemory(80, 100))))
+        ->toThrow(EngineException::class, 'The surface is 100x100 and lends memory of 80x100.');
+});
+
+it('refuses lent memory whose rows PlutoVG cannot address', function (int $stride, int $offset): void {
+    $owner = lentMemory(100, 100);
+    $lent = new PixelMemory($owner->address + $offset, 50, 50, $stride, PixelLayout::BGRA_PREMULTIPLIED, $owner);
+
+    expect(fn () => engine()->frame(lending(50, 50, 1.0, $lent)))->toThrow(EngineException::class, "a stride of {$stride}");
+})->with([
+    'shorter than a row' => [196, 0],
+    'not whole pixels' => [202, 0],
+    'not 4-byte aligned' => [200, 2],
+]);
+
+it('refuses lent memory in a layout PlutoVG cannot draw into, naming both layouts', function (PixelLayout $layout): void {
+    $owner = lentMemory(100, 100);
+    $lent = new PixelMemory($owner->address, 100, 100, $owner->stride, $layout, $owner);
+
+    expect(fn () => engine()->frame(lending(100, 100, 1.0, $lent)))
+        ->toThrow(EngineException::class, "PlutoVG draws into bgra-premultiplied memory; the surface lends {$layout->value}.");
+})->with([
+    PixelLayout::RGBA_PREMULTIPLIED,
+    PixelLayout::BGRA_STRAIGHT,
+    PixelLayout::RGBA_STRAIGHT,
+]);
+
+it('refuses a surface that lends only what it does not take', function (): void {
+    expect(fn () => engine()->frame(lending(100, 100, 1.0, new stdClass(), [stdClass::class])))
+        ->toThrow(EngineException::class, 'the surface lends stdClass');
+});
+
+it('refuses a size PlutoVG cannot make', function (int $width): void {
+    expect(fn () => engine()->frame(new OffscreenSurface($width, 10)))->toThrow(EngineException::class, "a {$width}x10 frame");
+})->with([0, 32768]);
+
+it('draws the next request as a new frame would after a throw part way through a walk', function (float $scale, Closure $nest, array $red, array $clear): void {
+    $dashed = recorder()->record(fn (Painter $p) => $p->stroke($p->path()->moveTo(0, 0)->lineTo(1.0e9, 0), red(), new Stroke(1.0, dashes: [0.001, 0.001])));
+    $frame = frame($scale);
+
+    expect(fn () => execute($frame, recorder()->group()->add($nest($dashed))))->toThrow(ValueError::class);
+
+    execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+
+    expect(rgba($frame, ...$red))->toBe([255, 0, 0, 255])
+        ->and(rgba($frame, ...$clear))->toBe([0, 0, 0, 0]);
+})->with([
+    'inside one group, at scale 2' => [2.0, fn ($picture) => recorder()->group()->add($picture), [15, 15], [30, 30]],
+    'inside a group under a translated group' => [1.0, fn ($picture) => recorder()->group()->add(recorder()->group()->add($picture))->setTransform(Affine::translation(50, 50)), [5, 5], [55, 55]],
+]);
+
+it('draws through the kernel a request that accepts PixelMemory', function (): void {
+    $frame = frame();
+    $response = Gfx::pipeline('plutovg')->draw(new FrameRequest($frame, [list_of(scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())))], [PixelMemory::class]));
+
+    expect($response->outcome)->toBe(FrameOutcome::DRAWN)
+        ->and($response->frame)->toBe($frame)
+        ->and(rgba($frame, 5, 5))->toBe([255, 0, 0, 255])
+        ->and(rgba($frame, 50, 50))->toBe([0, 0, 0, 0]);
+});
+
+it('lets a drawn frame go when it is dropped without release', function (): void {
+    $frame = drawn(scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+    $gone = WeakReference::create($frame);
+    unset($frame);
+
+    expect($gone->get())->toBeNull();
+});

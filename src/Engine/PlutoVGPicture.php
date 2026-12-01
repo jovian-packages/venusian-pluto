@@ -1,0 +1,18 @@
+<?php
+
+namespace Jovian\Rendering\PlutoVG\Engine;
+
+use Surface\Contracts\Engines\Capability;
+
+/** A picture made ready for PlutoVG: its steps in order, and what it used that PlutoVG lacks. */
+readonly class PlutoVGPicture
+{
+    /**
+     * @param list<array{0: Step}> $steps
+     * @param array<string, Capability> $missed by the capability's value
+     */
+    public function __construct(
+        public array $steps,
+        public array $missed,
+    ) {}
+}
