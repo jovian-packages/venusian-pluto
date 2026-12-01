@@ -6,10 +6,10 @@ use WeakMap;
 use Surface\Engines\PixelMemory;
 use Surface\Engines\FrameRequest;
 use Surface\Engines\FrameResponse;
+use Surface\NutsAndBolts\FormatSpec;
 use Surface\Contracts\Graphics\Picture;
 use Surface\Contracts\Engines\Capability;
 use Surface\Contracts\Engines\FrameHolds;
-use Surface\Contracts\Engines\PixelLayout;
 use Surface\Contracts\Engines\FrameOutcome;
 use Surface\Engines\RenderingEngineAdapter;
 use Surface\Contracts\Engines\DrawingSurface;
@@ -46,7 +46,7 @@ class PlutoVGEngine extends RenderingEngineAdapter
     {
         return match ($capability) {
             Capability::QUADRATIC_SEGMENTS, Capability::CLIP_TO_PATH, Capability::GRADIENT_SPREAD,
-            Capability::STROKE_DASHES, Capability::STROKE_MITER_LIMIT => true,
+            Capability::STROKE_DASHES, Capability::STROKE_MITER_LIMIT, Capability::GRADIENT_UNLIMITED_STOPS => true,
             Capability::GROUP_OPACITY, Capability::GRADIENT_HARD_STOPS => false,
         };
     }
@@ -61,9 +61,19 @@ class PlutoVGEngine extends RenderingEngineAdapter
         return [PixelMemory::class];
     }
 
+    public function draws(): array
+    {
+        return [FormatSpec::bgra8Premultiplied()];
+    }
+
+    public function makes(): array
+    {
+        return [FormatSpec::bgra8Premultiplied()];
+    }
+
     /**
      * A frame in memory of its own at the surface's size, or in the PixelMemory the surface lends. Lent memory is
-     * taken only as PlutoVG draws: BGRA_PREMULTIPLIED, at the surface's size, in rows it can address.
+     * taken only as PlutoVG draws: premultiplied BGRA, at the surface's size, in rows it can address.
      */
     public function frame(DrawingSurface $surface): PlutoVGFrame
     {
@@ -71,7 +81,7 @@ class PlutoVGEngine extends RenderingEngineAdapter
         $lends = $surface->lends();
         if($lends === [])
         {
-            $frame = PlutoVGFrame::own($this, $width, $height, $surface->scale());
+            $frame = PlutoVGFrame::own($this, $width, $height, $surface->scale(), $this->made($surface));
         }
         elseif(in_array(PixelMemory::class, $lends, true))
         {
@@ -126,9 +136,9 @@ class PlutoVGEngine extends RenderingEngineAdapter
         {
             throw new EngineException("The surface is {$width}x{$height} and lends memory of {$memory->width}x{$memory->height}.");
         }
-        if($memory->layout !== PixelLayout::BGRA_PREMULTIPLIED)
+        if(! $memory->format->equals(FormatSpec::bgra8Premultiplied()))
         {
-            throw new EngineException('PlutoVG draws into '.PixelLayout::BGRA_PREMULTIPLIED->value." memory; the surface lends {$memory->layout->value}.");
+            throw new EngineException('PlutoVG draws into '.FormatSpec::bgra8Premultiplied()->describe()." memory; the surface lends {$memory->format->describe()}.");
         }
         if($memory->stride < $width * 4 || $memory->stride % 4 !== 0 || $memory->address % 4 !== 0)
         {
@@ -136,5 +146,23 @@ class PlutoVGEngine extends RenderingEngineAdapter
         }
 
         return $memory;
+    }
+
+    /** The format of a frame of its own on $surface: the first of the surface's formats() it makes, else the first it makes. */
+    private function made(DrawingSurface $surface): FormatSpec
+    {
+        $makes = $this->makes();
+        foreach($surface->formats() as $wanted)
+        {
+            foreach($makes as $format)
+            {
+                if($format->equals($wanted))
+                {
+                    return $format;
+                }
+            }
+        }
+
+        return $makes[0];
     }
 }

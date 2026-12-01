@@ -31,6 +31,7 @@ it('answers for each capability as PlutoVG has it', function (): void {
         'stroke-dashes' => true,
         'stroke-miter-limit' => true,
         'gradient-hard-stops' => false,
+        'gradient-unlimited-stops' => true,
     ]);
 });
 

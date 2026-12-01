@@ -7,9 +7,9 @@ use plutovg_color;
 use plutovg_surface;
 use Surface\Graphics\DrawList;
 use Surface\Engines\PixelMemory;
+use Surface\NutsAndBolts\FormatSpec;
 use Surface\Contracts\Engines\Frame;
 use Surface\Contracts\Engines\Capability;
-use Surface\Contracts\Engines\PixelLayout;
 use Surface\Contracts\Engines\EngineException;
 
 /**
@@ -30,29 +30,38 @@ class PlutoVGFrame implements Frame
 
     protected readonly int $height;
 
-    /** @param PixelMemory|null $lent the memory a surface lent, which the frame gives as it was lent */
+    /** @param FormatSpec|PixelMemory $into the format of memory PlutoVG allocated, or the memory a surface lent, which the frame gives as it was lent */
     public function __construct(
         protected readonly PlutoVGEngine $engine,
         plutovg_surface $surface,
         protected readonly float $scale,
-        ?PixelMemory $lent = null,
+        FormatSpec|PixelMemory $into,
     ) {
         $this->surface = $surface;
         $this->width = plutovg_surface_get_width($surface);
         $this->height = plutovg_surface_get_height($surface);
-        $this->memory = $lent ?? new PixelMemory(
+        $this->memory = $into instanceof PixelMemory ? $into : new PixelMemory(
             plutovg_surface_get_data($surface),
             $this->width,
             $this->height,
             plutovg_surface_get_stride($surface),
-            PixelLayout::BGRA_PREMULTIPLIED,
+            $into,
             $surface,
         );
     }
 
-    /** A frame in memory PlutoVG allocates, cleared to transparent black. */
-    public static function own(PlutoVGEngine $engine, int $width, int $height, float $scale): static
+    /**
+     * A frame in memory PlutoVG allocates, cleared to transparent black. A PlutoVG surface is premultiplied B, G, R, A
+     * rows, and plutovg_surface_create() takes no format.
+     *
+     * @throws EngineException When $format is not the one PlutoVG makes, or the frame cannot be made.
+     */
+    public static function own(PlutoVGEngine $engine, int $width, int $height, float $scale, FormatSpec $format): static
     {
+        if(! $format->equals(FormatSpec::bgra8Premultiplied()))
+        {
+            throw new EngineException("PlutoVG makes no frame in {$format->describe()}.");
+        }
         try {
             $surface = plutovg_surface_create($width, $height);
         } catch (ValueError) {
@@ -63,7 +72,7 @@ class PlutoVGFrame implements Frame
             throw new EngineException("PlutoVG cannot make a {$width}x{$height} frame: each side is 1 to 32767, in memory there is room for.");
         }
 
-        return new static($engine, $surface, $scale);
+        return new static($engine, $surface, $scale, $format);
     }
 
     /** A frame in the memory a surface lent; the PixelMemory is kept with it, and so is its owner. */

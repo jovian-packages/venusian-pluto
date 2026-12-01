@@ -7,12 +7,12 @@ use Surface\NutsAndBolts\Color;
 use Surface\Engines\PixelMemory;
 use Surface\Engines\FrameRequest;
 use Surface\Engines\FrameResponse;
+use Surface\NutsAndBolts\FormatSpec;
 use Surface\Contracts\Engines\Frame;
 use Surface\Engines\OffscreenSurface;
 use Surface\Contracts\Graphics\Group;
 use Surface\Contracts\Graphics\Painter;
 use Surface\Contracts\Graphics\Recorder;
-use Surface\Contracts\Engines\PixelLayout;
 use Surface\Contracts\Engines\DrawingSurface;
 use Surface\Contracts\Engines\EngineException;
 use Surface\Contracts\NutsAndBolts\PathBuilder;
@@ -98,12 +98,12 @@ function pixelAt(PixelMemory $memory, int $x, int $y): array
     return [ord($bytes[2]), ord($bytes[1]), ord($bytes[0]), ord($bytes[3])];
 }
 
-/** $width x $height BGRA_PREMULTIPLIED memory that PlutoVG allocates, described as a surface would lend it. */
+/** $width x $height premultiplied BGRA memory that PlutoVG allocates, described as a surface would lend it. */
 function lentMemory(int $width, int $height): PixelMemory
 {
     $owner = plutovg_surface_create($width, $height);
 
-    return new PixelMemory(plutovg_surface_get_data($owner), $width, $height, plutovg_surface_get_stride($owner), PixelLayout::BGRA_PREMULTIPLIED, $owner);
+    return new PixelMemory(plutovg_surface_get_data($owner), $width, $height, plutovg_surface_get_stride($owner), FormatSpec::bgra8Premultiplied(), $owner);
 }
 
 /** A surface of $width x $height at $scale that lends $lent in each of $forms. */
@@ -132,6 +132,12 @@ function lending(int $width, int $height, float $scale, object $lent, array $for
         public function lends(): array
         {
             return $this->forms;
+        }
+
+        /** A surface that lends memory is not asked which formats a frame of the engine's own is wanted in. */
+        public function formats(): array
+        {
+            throw new LogicException('formats() is read only on a surface that lends nothing.');
         }
 
         public function lend(string $form): object

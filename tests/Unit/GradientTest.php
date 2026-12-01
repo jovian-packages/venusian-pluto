@@ -75,3 +75,16 @@ it('paints a stroke with a gradient in the shape units', function (): void {
     expect(nearer($frame, 10, 50))->toBe('red')
         ->and(nearer($frame, 30, 50))->toBe('blue');
 });
+
+it('holds all 64 stops of a gradient: past its end it shows the last entry of its table, toward the 64th, and misses nothing', function (): void {
+    // 64 stops at even steps across x 0 to 50, the first 63 red and the 64th blue; past x 50 the pad repeats the last
+    // entry of PlutoVG's 1024-color table, which its loop fills with the ramp at 1023.5 / 1024 (plutovg-blend.c 1048-1060):
+    // 0.969 of the way from the 63rd stop to the 64th, so blue 247 and red 8
+    $stops = array_map(static fn (int $i): array => [$i / 63, $i < 63 ? red() : blue()], range(0, 63));
+    $frame = frame();
+    $response = execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 100, 10), new LinearGradient(0, 0, 50, 0, $stops))));
+
+    expect($response->missed)->toBe([])
+        ->and(rgba($frame, 10, 5))->toBe([255, 0, 0, 255])
+        ->and(rgba($frame, 90, 5))->toBe([8, 0, 247, 255]);
+});

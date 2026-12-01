@@ -1,5 +1,12 @@
 # Log
 
+## 2026-12-01
+
+* `frame()` on a surface that lends nothing makes its frame in the first of the surface's `formats()` that `makes()` names, else the first of `makes()`, by one private `made()` compared with `equals()`; the frame's `PixelMemory` carries it; PlutoVG takes no format (`plutovg_surface_create` has no format argument), so only the `PixelMemory` carries it. On lent memory `formats()` is not read: the suite's lending surface throws if it is. 87 passed on PHP 8.4.27 NTS and ZTS with topside d688641. [engine](architecture/engine.md)
+* The 64-stop test holds every stop: the first 63 red and the 64th blue, a pixel past the gradient's end shows the last stop, so any cap below 64 reads red there; a pixel inside the ramp reads red. 84 passed on PHP 8.4.27 NTS and ZTS with topside 527d943.
+* `supports(GRADIENT_UNLIMITED_STOPS)` answers true: PlutoVG allocates a gradient's stops by the count it is given and builds its color table from every one; the evidence is on the [engine](architecture/engine.md) page. A test draws a gradient of 64 stops and reads a color that comes from a stop far past the first; 84 passed on PHP 8.4.27 NTS and ZTS with topside 527d943.
+* A format is a `FormatSpec`: the frame's memory is `FormatSpec::bgra8Premultiplied()`, lent memory is judged with `equals()` and refused naming both with `describe()`, and `draws()` and `makes()` both answer `FormatSpec::bgra8Premultiplied()`, with a test of each that draws. 83 tests. [engine](architecture/engine.md)
+
 ## 2026-11-30
 
 * A test that a group's clip lies under the group's transform: a group moved by 50 with a 20 × 20 clip draws inside the moved clip and nothing where the clip would be unmoved. 81 tests. [testing](runbooks/testing.md)
