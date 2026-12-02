@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Surface\Engines\Gfx;
+use Surface\NutsAndBolts\Color;
 use Surface\NutsAndBolts\Affine;
 use Surface\NutsAndBolts\Stroke;
 use Surface\Engines\PixelMemory;
@@ -203,7 +204,7 @@ it('refuses lent memory in a format PlutoVG cannot draw into, naming both format
 it('makes its own frames in the format makes() names', function (): void {
     $memory = frame()->give(PixelMemory::class);
 
-    expect(engine()->makes())->toEqual([FormatSpec::bgra8Premultiplied()])
+    expect(engine()->makes())->toEqual([FormatSpec::bgra8Premultiplied(), FormatSpec::rgba8Straight()])
         ->and($memory->format->equals(engine()->makes()[0]))->toBeTrue();
 });
 
@@ -271,7 +272,7 @@ it('makes a frame of its own in the format the surface asks for, when it makes t
 });
 
 it('makes a frame of its own in the first format it makes when the surface asks only for one it does not make', function (): void {
-    $frame = engine()->frame(new OffscreenSurface(10, 10, 1.0, [FormatSpec::rgba8Straight()]));
+    $frame = engine()->frame(new OffscreenSurface(10, 10, 1.0, [FormatSpec::rgba8Premultiplied()]));
 
     expect($frame->give(PixelMemory::class)->format->equals(engine()->makes()[0]))->toBeTrue();
 });
@@ -280,4 +281,63 @@ it('makes a frame of its own in the first format it makes when the surface asks 
     $frame = engine()->frame(new OffscreenSurface(10, 10, 1.0, []));
 
     expect($frame->give(PixelMemory::class)->format->equals(engine()->makes()[0]))->toBeTrue();
+});
+
+/** A 100 x 100 frame of its own on a surface that asks for straight R, G, B, A. */
+function straightFrame(): Frame
+{
+    return engine()->frame(new OffscreenSurface(100, 100, 1.0, [FormatSpec::rgba8Straight()]));
+}
+
+it('makes a frame of its own in straight RGBA when the surface asks for it, rows of width * 4 bytes', function (): void {
+    $memory = straightFrame()->give(PixelMemory::class);
+
+    expect($memory->format->equals(FormatSpec::rgba8Straight()))->toBeTrue()
+        ->and($memory->stride)->toBe(400)
+        ->and(bytesAt($memory, 50, 50))->toBe([0, 0, 0, 0]);
+});
+
+it('gives straight R, G, B, A bytes for opaque, translucent and transparent pixels', function (): void {
+    $frame = straightFrame();
+    execute($frame, scene(
+        fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red()),
+        fn (Painter $p) => $p->fill(box($p, 20, 0, 30, 10), new Color(1.0, 0.0, 0.0, 0.5)),
+    ));
+    $memory = $frame->give(PixelMemory::class);
+
+    expect(bytesAt($memory, 5, 5))->toBe([255, 0, 0, 255])
+        ->and(bytesAt($memory, 25, 5))->toBe([255, 0, 0, 128])
+        ->and(bytesAt($memory, 50, 50))->toBe([0, 0, 0, 0]);
+});
+
+it('converts again after a request whose frame holds its last draw', function (): void {
+    $frame = straightFrame();
+    execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+    engine()->execute(new FrameRequest($frame, [list_of(scene(fn (Painter $p) => $p->fill(box($p, 40, 0, 50, 10), blue())))], holds: FrameHolds::LAST_DRAW));
+    $memory = $frame->give(PixelMemory::class);
+
+    expect(bytesAt($memory, 5, 5))->toBe([0, 0, 0, 0])
+        ->and(bytesAt($memory, 45, 5))->toBe([0, 0, 255, 255]);
+});
+
+it('converts the backdrop drawn over on the premultiplied frame', function (): void {
+    $frame = straightFrame();
+    execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+    engine()->execute(new FrameRequest($frame, [list_of(scene(fn (Painter $p) => $p->fill(box($p, 5, 0, 15, 10), new Color(0.0, 0.0, 1.0, 0.5))))], holds: FrameHolds::BACKDROP));
+    $memory = $frame->give(PixelMemory::class);
+
+    expect(bytesAt($memory, 2, 5))->toBe([255, 0, 0, 255])
+        ->and(bytesAt($memory, 7, 5))->toBe([127, 0, 128, 255])
+        ->and(bytesAt($memory, 12, 5))->toBe([0, 0, 255, 128]);
+});
+
+it('keeps the straight buffer alive while its PixelMemory is held, after release', function (): void {
+    $frame = straightFrame();
+    execute($frame, scene(fn (Painter $p) => $p->fill(box($p, 0, 0, 10, 10), red())));
+    $memory = $frame->give(PixelMemory::class);
+    $frame->release();
+    unset($frame);
+
+    expect(bytesAt($memory, 5, 5))->toBe([255, 0, 0, 255])
+        ->and($memory->owner)->toBeInstanceOf(plutovg_buffer::class);
 });

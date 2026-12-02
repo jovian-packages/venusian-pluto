@@ -82,12 +82,29 @@ function rgba(Frame $frame, int $x, int $y): array
 }
 
 /**
- * One pixel of the memory a frame hands over, read by PlutoVG: a 1 x 1 surface over that pixel's address, whose four
- * bytes lie as B, G, R, A.
+ * One pixel of the memory a frame hands over, read in the format the memory states: premultiplied B, G, R, A bytes or
+ * straight R, G, B, A bytes. Any other format is refused.
  *
- * @return array{int, int, int, int} red, green, blue, alpha, premultiplied
+ * @return array{int, int, int, int} red, green, blue, alpha, as the format holds them
  */
 function pixelAt(PixelMemory $memory, int $x, int $y): array
+{
+    [$first, $second, $third, $fourth] = bytesAt($memory, $x, $y);
+
+    return match (true) {
+        $memory->format->equals(FormatSpec::bgra8Premultiplied()) => [$third, $second, $first, $fourth],
+        $memory->format->equals(FormatSpec::rgba8Straight()) => [$first, $second, $third, $fourth],
+        default => throw new UnexpectedValueException("The suite reads no pixel in {$memory->format->describe()}."),
+    };
+}
+
+/**
+ * The four bytes of one pixel as they lie in memory, read by PlutoVG: a 1 x 1 surface over that pixel's address,
+ * copied out as it is.
+ *
+ * @return array{int, int, int, int} the bytes in memory order
+ */
+function bytesAt(PixelMemory $memory, int $x, int $y): array
 {
     if ($x < 0 || $y < 0 || $x >= $memory->width || $y >= $memory->height) {
         throw new OutOfRangeException("The point {$x}, {$y} is outside a frame of {$memory->width} by {$memory->height}.");
@@ -95,7 +112,7 @@ function pixelAt(PixelMemory $memory, int $x, int $y): array
     $pixel = plutovg_surface_create_for_address($memory->address + $y * $memory->stride + $x * 4, 1, 1, $memory->stride, $memory);
     $bytes = plutovg_surface_get_data($pixel, true);
 
-    return [ord($bytes[2]), ord($bytes[1]), ord($bytes[0]), ord($bytes[3])];
+    return [ord($bytes[0]), ord($bytes[1]), ord($bytes[2]), ord($bytes[3])];
 }
 
 /** $width x $height premultiplied BGRA memory that PlutoVG allocates, described as a surface would lend it. */

@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-02
+
+* A frame of its own in straight RGBA: `makes()` names `FormatSpec::rgba8Straight()` after premultiplied BGRA. Such a frame keeps a `plutovg_buffer` beside the surface, with the surface's stride, filled by `plutovg_convert_argb_to_rgba()` after each draw, and gives it as a `PixelMemory` owned by the buffer. `validateInstallation()` also checks `plutovg_buffer_create()` (ext-plutovg 66bd99a). The suite's pixel reader reads the format the memory states, and `bytesAt()` gives a pixel's bytes in memory order. 92 passed on PHP 8.4.27 NTS and ZTS with topside 42c36fe; skipping the conversion fails 4. [engine](architecture/engine.md)
+
 ## 2026-12-01
 
 * `frame()` on a surface that lends nothing makes its frame in the first of the surface's `formats()` that `makes()` names, else the first of `makes()`, by one private `made()` compared with `equals()`; the frame's `PixelMemory` carries it; PlutoVG takes no format (`plutovg_surface_create` has no format argument), so only the `PixelMemory` carries it. On lent memory `formats()` is not read: the suite's lending surface throws if it is. 87 passed on PHP 8.4.27 NTS and ZTS with topside d688641. [engine](architecture/engine.md)

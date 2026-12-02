@@ -17,7 +17,8 @@ use Surface\Contracts\Engines\EngineException;
 
 /**
  * PlutoVG as an engine: it draws on the CPU, each instruction as it reads it, into premultiplied B, G, R, A memory,
- * its own or memory a surface lends it.
+ * its own or memory a surface lends it. A frame of its own can also be given in straight R, G, B, A, converted by
+ * PlutoVG after each draw.
  */
 class PlutoVGEngine extends RenderingEngineAdapter
 {
@@ -68,7 +69,7 @@ class PlutoVGEngine extends RenderingEngineAdapter
 
     public function makes(): array
     {
-        return [FormatSpec::bgra8Premultiplied()];
+        return [FormatSpec::bgra8Premultiplied(), FormatSpec::rgba8Straight()];
     }
 
     /**
@@ -119,9 +120,9 @@ class PlutoVGEngine extends RenderingEngineAdapter
 
     protected function validateInstallation(): void
     {
-        if(! function_exists('plutovg_path_append_segments'))
+        if(! function_exists('plutovg_path_append_segments') || ! function_exists('plutovg_buffer_create'))
         {
-            throw new EngineException("Missing ext-plutovg with plutovg_path_append_segments(): install it using 'pie install php-io-extensions/plutovg'");
+            throw new EngineException("Missing ext-plutovg with plutovg_path_append_segments() and plutovg_buffer_create(): install it using 'pie install php-io-extensions/plutovg'");
         }
     }
 
