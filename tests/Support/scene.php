@@ -124,9 +124,9 @@ function lentMemory(int $width, int $height): PixelMemory
 }
 
 /** A surface of $width x $height at $scale that lends $lent in each of $forms. */
-function lending(int $width, int $height, float $scale, object $lent, array $forms = [PixelMemory::class]): DrawingSurface
+function lending(int $width, int $height, float $scale, object $lent, array $forms = [PixelMemory::class], array $formats = []): DrawingSurface
 {
-    return new class($width, $height, $scale, $lent, $forms) implements DrawingSurface
+    return new class($width, $height, $scale, $lent, $forms, $formats) implements DrawingSurface
     {
         public function __construct(
             private readonly int $width,
@@ -134,6 +134,7 @@ function lending(int $width, int $height, float $scale, object $lent, array $for
             private readonly float $scale,
             private readonly object $lent,
             private readonly array $forms,
+            private readonly array $wanted,
         ) {}
 
         public function size(): array
@@ -154,7 +155,12 @@ function lending(int $width, int $height, float $scale, object $lent, array $for
         /** A surface that lends memory is not asked which formats a frame of the engine's own is wanted in. */
         public function formats(): array
         {
-            throw new LogicException('formats() is read only on a surface that lends nothing.');
+            if(in_array(PixelMemory::class, $this->forms, true))
+            {
+                throw new LogicException('formats() is not read on a surface that lends memory.');
+            }
+
+            return $this->wanted;
         }
 
         public function lend(string $form): object

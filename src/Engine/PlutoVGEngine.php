@@ -73,24 +73,20 @@ class PlutoVGEngine extends RenderingEngineAdapter
     }
 
     /**
-     * A frame in memory of its own at the surface's size, or in the PixelMemory the surface lends. Lent memory is
-     * taken only as PlutoVG draws: premultiplied BGRA, at the surface's size, in rows it can address.
+     * A frame in the PixelMemory the surface lends, or, on a surface that lends no PixelMemory (nothing, or only forms
+     * the engine does not take), in memory of its own at the surface's size. Lent memory is taken only as PlutoVG draws:
+     * premultiplied BGRA, at the surface's size, in rows it can address.
      */
     public function frame(DrawingSurface $surface): PlutoVGFrame
     {
         [$width, $height] = $surface->size();
-        $lends = $surface->lends();
-        if($lends === [])
-        {
-            $frame = PlutoVGFrame::own($this, $width, $height, $surface->scale(), $this->made($surface));
-        }
-        elseif(in_array(PixelMemory::class, $lends, true))
+        if(in_array(PixelMemory::class, $surface->lends(), true))
         {
             $frame = PlutoVGFrame::lent($this, $this->lent($surface->lend(PixelMemory::class), $width, $height), $surface->scale());
         }
         else
         {
-            throw new EngineException('PlutoVG draws onto '.implode(', ', $this->takes()).'; the surface lends '.implode(', ', $lends).'.');
+            $frame = PlutoVGFrame::own($this, $width, $height, $surface->scale(), $this->made($surface));
         }
 
         return $frame;

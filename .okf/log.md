@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-03
+
+* `frame()` draws into lent memory when the surface lends `PixelMemory`, and otherwise makes a frame of its own from `formats()`, a surface that lends only other forms included; it no longer refuses one. The refusals of lent memory stay. FrameTest 38 passed on PHP 8.4 ZTS with topside 93f3ab1; taking every lending surface's memory fails the new test. [engine](architecture/engine.md)
+
 ## 2026-12-02
 
 * A frame of its own in straight RGBA: `makes()` names `FormatSpec::rgba8Straight()` after premultiplied BGRA. Such a frame keeps a `plutovg_buffer` beside the surface, with the surface's stride, filled by `plutovg_convert_argb_to_rgba()` after each draw, and gives it as a `PixelMemory` owned by the buffer. `validateInstallation()` also checks `plutovg_buffer_create()` (ext-plutovg 66bd99a). The suite's pixel reader reads the format the memory states, and `bytesAt()` gives a pixel's bytes in memory order. 92 passed on PHP 8.4.27 NTS and ZTS with topside 42c36fe; skipping the conversion fails 4. [engine](architecture/engine.md)
