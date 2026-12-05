@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-05
+
+* Stage 5 typography: `PlutoVGEngine` implements `GlyphEngine` (`RUNS` and `MASKS` true) and `PlutoVGCompiler` implements `GlyphReader`. Outline runs compile once via `plutovg_path_append_segments()` for non-zero and even-odd fill rules; outline-less runs draw via `MaskDepth::FOUR_BYTES` + `PLUTOVG_OPERATOR_DST_IN` on a scratch surface, respecting clips, transforms, gradients and whole-pixel upright snapping; hard-stop gradients on glyph runs are left out and reported as `GRADIENT_HARD_STOPS`. 100 passed on PHP 8.4 ZTS; breaking `DST_IN` fails `GlyphsTest`. [engine](architecture/engine.md)
+
 ## 2026-12-03
 
 * `frame()` draws into lent memory when the surface lends `PixelMemory`, and otherwise makes a frame of its own from `formats()`, a surface that lends only other forms included; it no longer refuses one. The refusals of lent memory stay. FrameTest 38 passed on PHP 8.4 ZTS with topside 93f3ab1; taking every lending surface's memory fails the new test. [engine](architecture/engine.md)

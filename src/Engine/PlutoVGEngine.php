@@ -10,17 +10,19 @@ use Surface\NutsAndBolts\FormatSpec;
 use Surface\Contracts\Graphics\Picture;
 use Surface\Contracts\Engines\Capability;
 use Surface\Contracts\Engines\FrameHolds;
+use Surface\Contracts\Engines\GlyphEngine;
 use Surface\Contracts\Engines\FrameOutcome;
 use Surface\Engines\RenderingEngineAdapter;
 use Surface\Contracts\Engines\DrawingSurface;
 use Surface\Contracts\Engines\EngineException;
+use Surface\Contracts\Engines\GlyphCapability;
 
 /**
  * PlutoVG as an engine: it draws on the CPU, each instruction as it reads it, into premultiplied B, G, R, A memory,
  * its own or memory a surface lends it. A frame of its own can also be given in straight R, G, B, A, converted by
  * PlutoVG after each draw.
  */
-class PlutoVGEngine extends RenderingEngineAdapter
+class PlutoVGEngine extends RenderingEngineAdapter implements GlyphEngine
 {
     /** @var WeakMap<Picture, PlutoVGPicture> each picture compiled, for as long as the picture lives */
     public readonly WeakMap $kept;
@@ -49,6 +51,13 @@ class PlutoVGEngine extends RenderingEngineAdapter
             Capability::QUADRATIC_SEGMENTS, Capability::CLIP_TO_PATH, Capability::GRADIENT_SPREAD,
             Capability::STROKE_DASHES, Capability::STROKE_MITER_LIMIT, Capability::GRADIENT_UNLIMITED_STOPS => true,
             Capability::GROUP_OPACITY, Capability::GRADIENT_HARD_STOPS => false,
+        };
+    }
+
+    public function supportsGlyphs(GlyphCapability $capability): bool
+    {
+        return match ($capability) {
+            GlyphCapability::RUNS, GlyphCapability::MASKS => true,
         };
     }
 

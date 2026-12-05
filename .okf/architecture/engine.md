@@ -22,10 +22,10 @@ sources:
 
 | Class | What it is |
 |---|---|
-| `PlutoVGEngine` | extends topside's `RenderingEngineAdapter`; registered as `plutovg` on topside's `EngineManager`, and `name()` answers that; checks for `plutovg_path_append_segments()` and `plutovg_buffer_create()` when it is made; gives and takes `PixelMemory`; makes frames on a surface and keeps none of them, so a frame lives as long as whoever holds it; executes requests, keeps each compiled picture; a missed capability goes to the adapter's `missed()`, which sends `CapabilityMissing` once for each[^engine] |
+| `PlutoVGEngine` | extends topside's `RenderingEngineAdapter` and implements `GlyphEngine`; registered as `plutovg` on topside's `EngineManager`, and `name()` answers that; checks for `plutovg_path_append_segments()` and `plutovg_buffer_create()` when it is made; gives and takes `PixelMemory`; makes frames on a surface and keeps none of them, so a frame lives as long as whoever holds it; executes requests, keeps each compiled picture; a missed capability goes to the adapter's `missed()`, which sends `CapabilityMissing` once for each[^engine] |
 | `PlutoVGFrame` | one PlutoVG surface, drawn by a new canvas each request, of PlutoVG's own memory or of lent memory; gives `PixelMemory` (`FormatSpec::bgra8Premultiplied()`) at one address for its life |
-| `PlutoVGWalker` | topside's `SceneReader`: groups, and the steps of each picture |
-| `PlutoVGCompiler` | topside's `PictureReader`: one picture into `PlutoVGPicture` |
+| `PlutoVGWalker` | topside's `SceneReader`: groups, and the steps of each picture, including glyph masks |
+| `PlutoVGCompiler` | topside's `PictureReader` and `GlyphReader`: one picture into `PlutoVGPicture` |
 | `PlutoVGPicture`, `Step` | a picture's steps and the capabilities it missed |
 
 # A frame
@@ -53,7 +53,11 @@ PlutoVG keeps path numbers as 32-bit floats (`plutovg_point_t`); a recorded path
 | `GRADIENT_HARD_STOPS` | lacks it | two stops at one offset draw a ramp, not a hard edge: the color-table loop passes over the pair without taking the later color as its start, so the next span blends from the earlier one (plutovg-blend.c:1049-1063); the documentation gives no other way. The check is PlutoVG's own: neighbor offsets compared with == on the 32-bit floats PlutoVG holds (plutovg-blend.c:1051), so -0.0 and 0.0 are one offset. Each offset is narrowed in PHP by the same cast ext-plutovg makes, because neither PlutoVG nor ext-plutovg has a call that answers a stop's offset as it was stored; PlutoVG's clamp and max (plutovg-paint.c:422-430) change none of topside's offsets, which lie in 0..1 and never fall. No stop is moved in PHP to imitate the edge. |
 | `GRADIENT_UNLIMITED_STOPS` | has it | `plutovg_gradient_create` allocates the stops by the count it is given (plutovg-paint.c:413-423), and `plutovg_blend_gradient` walks every one into its color table (plutovg-blend.c:1027-1070). The table holds 1024 colors (`COLOR_TABLE_SIZE`, plutovg-blend.c:7): a table of colors, not a limit on stops. |
 
-Left out: a group with an opacity below 1, with all that is inside it; a fill or stroke painted with a gradient that has two stops at one offset, found when its picture is compiled, so once for a picture. What is inside a part left out is not read, so `execute()` does not name capabilities only that part used.
+Left out: a group with an opacity below 1, with all that is inside it; a fill, stroke or glyph run painted with a gradient that has two stops at one offset, found when its picture is compiled, so once for a picture. What is inside a part left out is not read, so `execute()` does not name capabilities only that part used.
+
+# Glyphs
+
+`PlutoVGEngine` implements `GlyphEngine` (`RUNS` and `MASKS` true) and `PlutoVGCompiler` implements `GlyphReader`. Outline runs compile once to `plutovg_path` via `plutovg_path_append_segments()` per fill rule (`NON_ZERO` and `EVEN_ODD`). Runs without outlines (bitmap faces) draw via `Step::GLYPH_MASK` using `MaskDepth::FOUR_BYTES` wrapped with `plutovg_surface_create_for_address()` and composited onto a scratch surface with `PLUTOVG_OPERATOR_DST_IN`, then painted into the frame canvas (preserving clip and transform, snapping upright translations to whole device pixels).
 
 # Measured
 

@@ -7,32 +7,38 @@ use plutovg_color;
 use plutovg_paint;
 use plutovg_matrix;
 use plutovg_gradient_stop;
+use Surface\NutsAndBolts\PathMemory;
 use Surface\Contracts\Graphics\Picture;
 use Surface\Contracts\Engines\Capability;
 use Surface\Contracts\NutsAndBolts\Paint;
 use Surface\Contracts\NutsAndBolts\Matrix;
 use Surface\Contracts\NutsAndBolts\Outline;
 use Surface\Contracts\NutsAndBolts\FillRule;
+use Surface\Contracts\NutsAndBolts\GlyphRun;
+use Surface\Contracts\Graphics\GlyphReader;
 use Surface\Contracts\NutsAndBolts\StrokeCap;
 use Surface\Contracts\Graphics\PictureReader;
 use Surface\Contracts\NutsAndBolts\SolidPaint;
 use Surface\Contracts\NutsAndBolts\StrokeJoin;
 use Surface\Contracts\NutsAndBolts\StrokeStyle;
 use Surface\Contracts\NutsAndBolts\GradientPaint;
+use Surface\Contracts\Engines\EngineCapability;
 use Surface\Contracts\NutsAndBolts\GradientSpread;
 
 /**
  * Reads one picture into what PlutoVG is handed to draw it: an outline is a plutovg_path filled from the outline's
- * memory in one call, a paint is a plutovg_paint in the shape's own units, and a matrix is a plutovg_matrix.
+ * memory in one call, a glyph run with outlines becomes one plutovg_path per fill rule, a glyph run without outlines
+ * stays as a mask step painted at the frame's scale, a paint is a plutovg_paint in the shape's own units, and a matrix
+ * is a plutovg_matrix.
  *
- * What PlutoVG lacks is left out: a fill or stroke whose gradient has two stops at one offset.
+ * What PlutoVG lacks is left out: a fill, stroke or glyph run whose gradient has two stops at one offset.
  */
-class PlutoVGCompiler implements PictureReader
+class PlutoVGCompiler implements PictureReader, GlyphReader
 {
     /** @var list<array{0: Step}> */
     protected array $steps = [];
 
-    /** @var array<string, Capability> */
+    /** @var array<string, EngineCapability> */
     protected array $missed = [];
 
     /** The saves open. */
@@ -117,6 +123,31 @@ class PlutoVGCompiler implements PictureReader
         $this->steps[] = [Step::CLIP, self::path($outline)];
     }
 
+    public function glyphs(GlyphRun $run, Paint $paint): void
+    {
+        if($this->hardStops($paint) || is_null($run->box()))
+        {
+            return;
+        }
+        $nonZero = $run->outline(FillRule::NON_ZERO);
+        $evenOdd = $run->outline(FillRule::EVEN_ODD);
+        $compiledPaint = self::paint($paint);
+        if(! is_null($nonZero) || ! is_null($evenOdd))
+        {
+            if(! is_null($nonZero))
+            {
+                $this->steps[] = [Step::FILL, PLUTOVG_FILL_RULE_NON_ZERO, self::pathMemory($nonZero), $compiledPaint];
+            }
+            if(! is_null($evenOdd))
+            {
+                $this->steps[] = [Step::FILL, PLUTOVG_FILL_RULE_EVEN_ODD, self::pathMemory($evenOdd), $compiledPaint];
+            }
+
+            return;
+        }
+        $this->steps[] = [Step::GLYPH_MASK, $run, $compiledPaint];
+    }
+
     /**
      * Whether $paint is a gradient with two stops at one offset, missed if so. PlutoVG 1.3.3 draws a ramp where they
      * make a hard edge: its color table passes over the pair without taking the later color.
@@ -164,8 +195,12 @@ class PlutoVGCompiler implements PictureReader
      */
     public static function path(Outline $outline): plutovg_path
     {
+        return self::pathMemory($outline->memory());
+    }
+
+    public static function pathMemory(PathMemory $memory): plutovg_path
+    {
         $path = plutovg_path_create();
-        $memory = $outline->memory();
         plutovg_path_append_segments($path, $memory->kinds, $memory->segments, $memory->numbers, $memory->count);
 
         return $path;

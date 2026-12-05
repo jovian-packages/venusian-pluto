@@ -9,7 +9,7 @@ use Surface\Graphics\DrawList;
 use Surface\Engines\PixelMemory;
 use Surface\NutsAndBolts\FormatSpec;
 use Surface\Contracts\Engines\Frame;
-use Surface\Contracts\Engines\Capability;
+use Surface\Contracts\Engines\EngineCapability;
 use Surface\Contracts\Engines\EngineException;
 
 /**
@@ -128,7 +128,7 @@ class PlutoVGFrame implements Frame
      * Draws $lists in order, the first under the rest, over a cleared frame unless $clear is false.
      *
      * @param list<DrawList> $lists
-     * @return list<Capability> what the lists used that PlutoVG lacks
+     * @return list<EngineCapability> what the lists used that PlutoVG lacks
      */
     public function draw(array $lists, bool $clear): array
     {
@@ -139,7 +139,7 @@ class PlutoVGFrame implements Frame
         }
         $canvas = plutovg_canvas_create($surface);
         plutovg_canvas_scale($canvas, $this->scale, $this->scale);
-        $walker = new PlutoVGWalker($canvas, $this->engine->kept);
+        $walker = new PlutoVGWalker($canvas, $this->engine->kept, $this->scale);
         try
         {
             foreach($lists as $list)

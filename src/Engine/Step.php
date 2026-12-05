@@ -22,4 +22,7 @@ enum Step
 
     /** plutovg_path, cut by the non-zero rule */
     case CLIP;
+
+    /** GlyphRun, plutovg_paint */
+    case GLYPH_MASK;
 }
